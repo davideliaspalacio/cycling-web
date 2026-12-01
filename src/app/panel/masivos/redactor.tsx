@@ -26,6 +26,15 @@ import { Boton, Campo, Chip, Tarjeta } from "@/components/ui";
 
 type Opcion = { codigo: string; nombre: string };
 
+type Cuenta = {
+  total: number;
+  inscritos: number;
+  externos: number;
+  /** Los que estaban en la lista pegada y además inscritos. */
+  repetidos: number;
+  invalidos: string[];
+};
+
 type Progreso = {
   total: number;
   enviados: number;
@@ -48,6 +57,7 @@ export function Redactor({
   const [marcados, setMarcados] = useState<string[]>([]);
   const [cats, setCats] = useState<string[]>([]);
   const [soloConSaldo, setSoloConSaldo] = useState(false);
+  const [listaExterna, setListaExterna] = useState("");
 
   const [asunto, setAsunto] = useState("");
   const [titulo, setTitulo] = useState("");
@@ -55,8 +65,12 @@ export function Redactor({
   const [botonTexto, setBotonTexto] = useState("");
   const [botonUrl, setBotonUrl] = useState("");
 
-  const [cuantos, setCuantos] = useState<number | null>(null);
-  const [vista, setVista] = useState<string | null>(null);
+  const [cuantos, setCuantos] = useState<Cuenta | null>(null);
+  const [vista, setVista] = useState<{ ins: string; suelto: string } | null>(
+    null,
+  );
+  /** Cuál de las dos versiones se está mirando. */
+  const [verSuelto, setVerSuelto] = useState(false);
   const [correoPrueba, setCorreoPrueba] = useState("");
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +95,11 @@ export function Redactor({
    */
   useEffect(() => {
     let cancelado = false;
-    (async () => {
+    /*
+     * Medio segundo de espera: la lista externa se escribe o se pega, y sin
+     * esto cada tecla de un pegado de 300 direcciones sería una consulta.
+     */
+    const t = setTimeout(async () => {
       try {
         const r = await fetch("/api/panel/masivos/audiencia", {
           method: "POST",
@@ -91,18 +109,20 @@ export function Redactor({
             estados: marcados.length ? marcados : undefined,
             categorias: cats.length ? cats : undefined,
             soloConSaldo: soloConSaldo || undefined,
+            listaExterna: listaExterna || undefined,
           }),
         });
-        const d = (await r.json()) as { total?: number };
-        if (!cancelado && typeof d.total === "number") setCuantos(d.total);
+        const d = (await r.json()) as Cuenta;
+        if (!cancelado && typeof d.total === "number") setCuantos(d);
       } catch {
         if (!cancelado) setCuantos(null);
       }
-    })();
+    }, 500);
     return () => {
       cancelado = true;
+      clearTimeout(t);
     };
-  }, [etapa, marcados, cats, soloConSaldo]);
+  }, [etapa, marcados, cats, soloConSaldo, listaExterna]);
 
   function alternar(lista: string[], valor: string): string[] {
     return lista.includes(valor)
@@ -118,6 +138,7 @@ export function Redactor({
       botonTexto: botonTexto.trim() || undefined,
       botonUrl: botonUrl.trim() || undefined,
       filtro: filtro(),
+      listaExterna: listaExterna || undefined,
     };
   }
 
@@ -137,6 +158,7 @@ export function Redactor({
       });
       const d = (await r.json()) as {
         html?: string;
+        htmlSuelto?: string;
         error?: string;
         pruebaEnviadaA?: string | null;
         ejemplo?: string;
@@ -145,7 +167,9 @@ export function Redactor({
         setError(d.error ?? "No se pudo generar la vista previa.");
         return;
       }
-      setVista(d.html ?? null);
+      setVista(
+        d.html && d.htmlSuelto ? { ins: d.html, suelto: d.htmlSuelto } : null,
+      );
       if (d.pruebaEnviadaA) {
         setAviso(`Prueba enviada a ${d.pruebaEnviadaA}. Revisa tu bandeja.`);
       } else if (d.ejemplo) {
@@ -165,7 +189,7 @@ export function Redactor({
       setError("Escribe al menos el asunto y el mensaje.");
       return;
     }
-    const n = cuantos ?? 0;
+    const n = cuantos?.total ?? 0;
     if (n === 0) {
       setError("Con ese filtro no hay nadie a quien escribirle.");
       return;
@@ -230,7 +254,9 @@ export function Redactor({
     setOcupado(false);
   }
 
-  const puedeMandar = Boolean(asunto.trim() && cuerpo.trim() && (cuantos ?? 0) > 0);
+  const puedeMandar = Boolean(
+    asunto.trim() && cuerpo.trim() && (cuantos?.total ?? 0) > 0,
+  );
 
   return (
     <div className="mt-6 flex flex-col gap-6">
@@ -309,16 +335,56 @@ export function Redactor({
           ))}
         </div>
 
-        <div className="mt-6 flex items-center gap-3">
-          <Chip tono={cuantos === 0 ? "alerta" : "sol"}>
-            {cuantos === null
-              ? "contando…"
-              : `${cuantos} de ${totalInscritos} inscritos`}
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Chip tono={cuantos?.total === 0 ? "alerta" : "sol"}>
+            {cuantos === null ? "contando…" : `${cuantos.total} en total`}
           </Chip>
-          {cuantos === 0 && (
-            <span className="text-[0.85rem] font-semibold text-tinta/70">
-              Con ese filtro no hay nadie.
+          {cuantos && (
+            <span className="text-[0.85rem] text-tinta/75">
+              {cuantos.inscritos} de {totalInscritos} inscritos
+              {cuantos.externos > 0 && ` · ${cuantos.externos} de tu lista`}
+              {cuantos.repetidos > 0 &&
+                ` · ${cuantos.repetidos} de la lista ya están inscritos y no se repiten`}
             </span>
+          )}
+          {cuantos?.total === 0 && (
+            <span className="text-[0.85rem] font-semibold text-tinta/70">
+              Así no hay nadie a quien escribirle.
+            </span>
+          )}
+        </div>
+
+        <div className="mt-6 border-t-[3px] border-tinta pt-5">
+          <Campo
+            id="lista-externa"
+            etiqueta="Tu propia lista de correos (opcional)"
+            ayuda="Pega las direcciones que ya tenías: de ediciones anteriores, de interesados, de donde sea. Separadas por comas, por espacios o una por línea."
+          >
+            <textarea
+              id="lista-externa"
+              className="campo min-h-28 resize-y font-mono text-[0.85rem]"
+              value={listaExterna}
+              onChange={(e) => setListaExterna(e.target.value)}
+              placeholder={"juan@gmail.com, maria@hotmail.com\npedro@yahoo.com"}
+            />
+          </Campo>
+          {cuantos?.invalidos && cuantos.invalidos.length > 0 && (
+            <p className="mt-2 rounded-2xl border-[3px] border-tinta bg-sol px-4 py-3 text-[0.84rem] font-semibold leading-snug">
+              {cuantos.invalidos.length} no parecen correos y se van a ignorar:{" "}
+              <span className="font-mono">
+                {cuantos.invalidos.slice(0, 8).join(", ")}
+                {cuantos.invalidos.length > 8 && "…"}
+              </span>
+              . El resto sí se manda; corrige estos si quieres incluirlos.
+            </p>
+          )}
+          {(cuantos?.externos ?? 0) > 0 && (
+            <p className="mt-2 text-[0.82rem] leading-relaxed text-tinta/70">
+              A los de tu lista les llega el mismo mensaje, pero sin su nombre
+              ni el enlace a su inscripción —no tienen— y con una línea que
+              explica por qué lo reciben y cómo pedir la baja. Eso último evita
+              que te marquen como spam y te hundan la entrega de los demás.
+            </p>
           )}
         </div>
       </Tarjeta>
@@ -472,12 +538,34 @@ export function Redactor({
 
         {vista && (
           <div className="mt-5">
-            <p className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.14em] text-tinta/60">
-              Vista previa
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.14em] text-tinta/60">
+                Vista previa
+              </p>
+              {/*
+                Dos pestañas, no una: a un inscrito y a alguien de la lista les
+                llegan correos distintos, y el segundo solo se puede revisar si
+                se puede ver.
+              */}
+              {[
+                [false, "Como lo ve un inscrito"],
+                [true, "Como lo ve tu lista"],
+              ].map(([valor, texto]) => (
+                <button
+                  key={String(valor)}
+                  type="button"
+                  onClick={() => setVerSuelto(valor as boolean)}
+                  className={`rounded-full border-[3px] border-tinta px-3 py-1 text-[0.78rem] font-semibold ${
+                    verSuelto === valor ? "bg-turquesa" : "bg-transparent"
+                  }`}
+                >
+                  {texto as string}
+                </button>
+              ))}
+            </div>
             <iframe
               title="Vista previa del correo"
-              srcDoc={vista}
+              srcDoc={verSuelto ? vista.suelto : vista.ins}
               sandbox=""
               className="mt-2 h-[460px] w-full rounded-2xl border-[3px] border-tinta bg-white"
             />
@@ -524,7 +612,7 @@ export function Redactor({
           >
             {ocupado && progreso
               ? "Enviando…"
-              : `Mandar a ${cuantos ?? 0} persona(s)`}
+              : `Mandar a ${cuantos?.total ?? 0} persona(s)`}
           </Boton>
           <p className="mt-2 text-[0.82rem] text-tinta/70">
             Se manda poco a poco, unos 100 por minuto, para que no acabe en

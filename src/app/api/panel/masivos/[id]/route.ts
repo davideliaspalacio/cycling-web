@@ -6,8 +6,9 @@ import {
   yaRecibieronMasivo,
 } from "@/lib/almacen";
 import { enviarCorreo, MODO_CORREO } from "@/lib/correos/enviar";
-import { correoMasivo } from "@/lib/correos/plantillas";
-import { destinatariosDe } from "@/lib/masivos";
+import { correoMasivo, correoMasivoSuelto } from "@/lib/correos/plantillas";
+import { destinatariosDe, externosQueFaltan } from "@/lib/masivos";
+import type { Inscripcion } from "@/lib/tipos";
 import { COOKIE_SESION, leerSesion } from "@/lib/sesion";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,16 @@ const PAUSA_MS = 600;
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Un destinatario, venga de donde venga.
+ *
+ * `ins` existe para los inscritos y no para las direcciones de la lista que ya
+ * tenía la organización. Esa diferencia decide qué plantilla se usa: la de
+ * inscrito saluda por su nombre y enlaza a su inscripción; la suelta no puede
+ * hacer ninguna de las dos y en cambio explica por qué le llega y cómo salirse.
+ */
+type Destino = { correo: string; ins?: Inscripcion };
+
 async function cargar(id: string) {
   const envio = await envioMasivoPorId(id);
   if (!envio) return null;
@@ -47,8 +58,19 @@ async function cargar(id: string) {
     listarInscripciones(),
     yaRecibieronMasivo(id),
   ]);
-  const todos = destinatariosDe(inscripciones, envio.filtro);
-  const faltan = todos.filter((i) => !yaRecibieron.has(i.referencia));
+
+  const alcanzados = destinatariosDe(inscripciones, envio.filtro);
+  // Se vuelve a filtrar aunque ya se guardó filtrado: entre que se creó la
+  // campaña y que se manda puede haberse inscrito alguien de la lista vieja.
+  const sueltos = externosQueFaltan(envio.externos ?? [], alcanzados);
+
+  const todos: Destino[] = [
+    ...alcanzados.map((ins) => ({ correo: ins.ciclista.correo, ins })),
+    ...sueltos.map((correo) => ({ correo })),
+  ];
+  const faltan = todos.filter(
+    (d) => !yaRecibieron.has(d.correo.trim().toLowerCase()),
+  );
   return { envio, todos, yaRecibieron, faltan };
 }
 
@@ -123,13 +145,15 @@ export async function POST(
   let salieron = 0;
   const errores: { referencia: string; error: string }[] = [];
 
-  for (const ins of lote) {
+  for (const destino of lote) {
     try {
       await enviarCorreo({
-        para: ins.ciclista.correo,
-        plantilla: "masivo",
-        contenido: correoMasivo(ins, envio),
-        referencia: ins.referencia,
+        para: destino.correo,
+        plantilla: destino.ins ? "masivo" : "masivo-lista",
+        contenido: destino.ins
+          ? correoMasivo(destino.ins, envio)
+          : correoMasivoSuelto(envio),
+        referencia: destino.ins?.referencia,
         envioMasivoId: envio.id,
       });
       salieron += 1;
@@ -137,7 +161,7 @@ export async function POST(
       // Uno que falle no para la campaña: se queda sin fila, así que el
       // siguiente lote lo vuelve a intentar por sí solo.
       errores.push({
-        referencia: ins.referencia,
+        referencia: destino.ins?.referencia ?? destino.correo,
         error: error instanceof Error ? error.message : String(error),
       });
     }

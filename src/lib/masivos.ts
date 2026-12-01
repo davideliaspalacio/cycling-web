@@ -94,3 +94,77 @@ export function describirFiltro(filtro: FiltroAudiencia): string {
   if (filtro.soloConSaldo) partes.push("solo con saldo pendiente");
   return partes.length ? partes.join(" · ") : "todos los inscritos";
 }
+
+/**
+ * Lo que alguien pega en la caja de "mi lista de correos".
+ *
+ * Viene de donde sea: una columna de Excel, un Contactos exportado, un WhatsApp
+ * reenviado. Así que se parte por comas, puntos y comas, espacios y saltos de
+ * línea, y se acepta tanto `nombre@dominio.com` como `Juan <nombre@dominio.com>`,
+ * que es como lo exporta media aplicación de correo.
+ *
+ * Devuelve lo bueno y lo malo por separado **en vez de rechazar todo el
+ * bloque**: en una lista de 300 direcciones siempre hay dos con un dedazo, y
+ * obligar a encontrarlas a mano antes de poder seguir es la forma más rápida
+ * de que nadie use esto. Las malas se enseñan y se siguen sin ellas.
+ */
+export function parsearCorreos(texto: string): {
+  validos: string[];
+  invalidos: string[];
+} {
+  const validos: string[] = [];
+  const invalidos: string[] = [];
+  const vistos = new Set<string>();
+
+  const piezas = texto
+    .split(/[\s,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    // "Juan Pérez <juan@x.com>" ya viene partido por el espacio; de los tres
+    // trozos, el que lleva picos es la dirección y se le quitan.
+    .map((t) => t.replace(/^.*</, "").replace(/>.*$/, ""));
+
+  for (const pieza of piezas) {
+    const limpio = pieza.toLowerCase();
+    // Deliberadamente tosco: una arroba, algo a cada lado, un punto detrás.
+    // Validar correos "bien" es imposible y rechaza direcciones que existen;
+    // lo que se busca aquí es pillar el dedazo, no certificar el buzón.
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(limpio)) {
+      if (!vistos.has(limpio)) {
+        vistos.add(limpio);
+        validos.push(limpio);
+      }
+      continue;
+    }
+
+    /*
+     * Solo se avisa de lo que **parecía** una dirección: algo con arroba, o
+     * algo con un punto y sin espacios. Un nombre suelto no es un error, es la
+     * mitad de "Juan Pérez <juan@x.com>", y quien pegue trescientos contactos
+     * de su agenda vería seiscientas alarmas falsas y dejaría de leerlas. Una
+     * advertencia que siempre salta no advierte de nada.
+     */
+    if (limpio.includes("@") || (limpio.includes(".") && limpio.length > 4)) {
+      invalidos.push(pieza);
+    }
+  }
+  return { validos, invalidos };
+}
+
+/**
+ * Las direcciones sueltas que de verdad hay que mandar, quitando las que ya
+ * están entre los inscritos alcanzados.
+ *
+ * Si no se quitaran, quien se inscribió **y** está en la lista vieja recibiría
+ * el mismo correo dos veces, y el suyo sería además el peor de los dos: el de
+ * la lista no lleva su nombre ni el enlace a su inscripción.
+ */
+export function externosQueFaltan(
+  externos: string[],
+  alcanzados: Inscripcion[],
+): string[] {
+  const yaInscritos = new Set(
+    alcanzados.map((i) => i.ciclista.correo.trim().toLowerCase()),
+  );
+  return externos.filter((c) => !yaInscritos.has(c));
+}

@@ -111,12 +111,19 @@ function tablaCuotas(ins: Inscripcion): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 4px">${filas}</table>`;
 }
 
+/**
+ * `ins` es opcional porque un correo masivo puede ir a una dirección que no
+ * tiene inscripción: la lista de contactos que la organización ya tenía de
+ * ediciones anteriores. Sin inscripción no hay referencia ni nombre, así que
+ * esa línea del pie no se pinta. Inventarse una referencia ahí sería peor que
+ * no ponerla: el que la lea va a buscarla y no existe.
+ */
 function envoltura(opciones: {
   eyebrow: string;
   titulo: string;
   colorEyebrow?: string;
   cuerpo: string;
-  ins: Inscripcion;
+  ins?: Inscripcion;
 }): string {
   const { eyebrow, titulo, cuerpo, ins } = opciones;
   const colorEyebrow = opciones.colorEyebrow ?? TURQUESA;
@@ -153,9 +160,13 @@ function envoltura(opciones: {
 
       <!-- Pie -->
       <tr><td style="padding:22px 6px 0">
-        <p style="margin:0 0 8px;font-family:${MONO};font-size:12px;color:${GRIS}">
+        ${
+          ins
+            ? `<p style="margin:0 0 8px;font-family:${MONO};font-size:12px;color:${GRIS}">
           Referencia <span style="color:${RIO};font-weight:700">${ins.referencia}</span> · ${ins.ciclista.nombres} ${ins.ciclista.apellidos}
-        </p>
+        </p>`
+            : ""
+        }
         <p style="margin:0;font-family:${FUENTE};font-size:12px;line-height:1.6;color:${GRIS}">
           ${NOMBRE_COMPLETO} · ${EVENTO.lugar}<br>
           ¿Dudas con tu inscripción? Escríbenos a
@@ -830,4 +841,53 @@ function escapar(texto: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+/**
+ * El mismo correo masivo, pero a una dirección que no tiene inscripción.
+ *
+ * Es para la lista de contactos que la organización ya tenía: gente de
+ * ediciones anteriores, interesados, la base de siempre. No hay nombre que
+ * saludar, no hay portal al que mandar y no hay referencia que poner en el pie.
+ *
+ * Lleva una línea que los correos a inscritos no necesitan: por qué le llega y
+ * cómo dejar de recibirlos. A un inscrito no hay que explicarle por qué le
+ * escribe la carrera en la que se inscribió; a alguien de una lista de hace
+ * dos años, sí — y sin esa salida, el que no la encuentra marca spam, que le
+ * cuesta la entrega a los 700 que sí quieren el correo.
+ */
+export function correoMasivoSuelto(campana: {
+  asunto: string;
+  titulo: string;
+  cuerpo: string;
+  botonTexto?: string;
+  botonUrl?: string;
+}): PlantillaCorreo {
+  const parrafos = campana.cuerpo
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => parrafo(escapar(p).replace(/\n/g, "<br>")))
+    .join("");
+
+  const cuerpo =
+    parrafos +
+    (campana.botonTexto && campana.botonUrl
+      ? boton(campana.botonTexto, campana.botonUrl)
+      : "") +
+    `<p style="margin:22px 0 0;padding-top:16px;border-top:1px solid #d7e2ea;font-family:${FUENTE};font-size:12px;line-height:1.6;color:${GRIS}">
+      Recibes este correo porque estás en la lista de contactos de
+      ${NOMBRE_COMPLETO}. Si no quieres recibir más, respóndenos con la palabra
+      <strong>BAJA</strong> y te sacamos.
+    </p>`;
+
+  return {
+    asunto: campana.asunto,
+    html: envoltura({ eyebrow: "Santander Xtreme", titulo: campana.titulo, cuerpo }),
+    texto:
+      campana.cuerpo +
+      (campana.botonUrl ? `\n\n${campana.botonTexto}: ${campana.botonUrl}` : "") +
+      `\n\nRecibes esto porque estás en la lista de contactos de ${NOMBRE_COMPLETO}. ` +
+      `Responde BAJA si no quieres más correos.`,
+  };
 }

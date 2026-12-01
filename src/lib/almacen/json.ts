@@ -601,7 +601,7 @@ export async function yaRecibieronMasivo(id: string): Promise<Set<string>> {
   const { registros } = await leer<CorreoEnviado>(ARCHIVO_CORREOS);
   return new Set(
     registros
-      .filter((c) => c.envioMasivoId === id && c.referencia)
-      .map((c) => c.referencia as string),
+      .filter((c) => c.envioMasivoId === id)
+      .map((c) => c.para.trim().toLowerCase()),
   );
 }

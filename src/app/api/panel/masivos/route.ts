@@ -6,7 +6,12 @@ import {
   listarEnviosMasivos,
   listarInscripciones,
 } from "@/lib/almacen";
-import { describirFiltro, destinatariosDe } from "@/lib/masivos";
+import {
+  describirFiltro,
+  destinatariosDe,
+  externosQueFaltan,
+  parsearCorreos,
+} from "@/lib/masivos";
 import { COOKIE_SESION, leerSesion } from "@/lib/sesion";
 import type { EnvioMasivo, FiltroAudiencia } from "@/lib/tipos";
 
@@ -35,6 +40,8 @@ const esquemaCampana = z.object({
   botonTexto: z.string().trim().max(60).optional(),
   botonUrl: z.string().trim().url("El enlace del botón no es válido.").optional(),
   filtro: esquemaFiltro.default({}),
+  /** La lista pegada a mano, tal cual; aquí se parte y se valida. */
+  listaExterna: z.string().max(200_000).optional(),
 });
 
 export async function GET(peticion: NextRequest) {
@@ -77,9 +84,18 @@ export async function POST(peticion: NextRequest) {
   const filtro = datos.filtro as FiltroAudiencia;
   const destinatarios = destinatariosDe(inscripciones, filtro);
 
-  if (destinatarios.length === 0) {
+  /*
+   * Los externos se guardan ya limpios y sin los que están entre los
+   * inscritos alcanzados: quien se inscribió **y** está en la lista vieja
+   * recibiría el correo dos veces, y el de la lista es el peor de los dos
+   * porque no lleva su nombre ni el enlace a su inscripción.
+   */
+  const { validos } = parsearCorreos(datos.listaExterna ?? "");
+  const externos = externosQueFaltan(validos, destinatarios);
+
+  if (destinatarios.length + externos.length === 0) {
     return NextResponse.json(
-      { error: "Con ese filtro no hay nadie a quien escribirle." },
+      { error: "No hay nadie a quien escribirle: ni el filtro alcanza a nadie ni la lista trae direcciones válidas." },
       { status: 422 },
     );
   }
@@ -92,7 +108,8 @@ export async function POST(peticion: NextRequest) {
     botonTexto: datos.botonTexto,
     botonUrl: datos.botonUrl,
     filtro,
-    destinatarios: destinatarios.length,
+    externos,
+    destinatarios: destinatarios.length + externos.length,
     estado: "BORRADOR",
     creadoEn: new Date().toISOString(),
     creadoPor: sesion.nombre,

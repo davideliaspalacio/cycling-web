@@ -327,7 +327,13 @@ export type EnvioMasivo = {
   botonTexto?: string;
   botonUrl?: string;
   filtro: FiltroAudiencia;
-  /** Cuántos cumplían el filtro al crearla. No se recalcula. */
+  /**
+   * Direcciones sueltas, de la lista de contactos que ya tenía la
+   * organización. Van además de los inscritos que cumplan el filtro; si el
+   * filtro no alcanza a nadie, van solas.
+   */
+  externos: string[];
+  /** Cuántos cumplían el filtro al crearla, externos incluidos. No se recalcula. */
   destinatarios: number;
   estado: "BORRADOR" | "ENVIANDO" | "ENVIADO" | "CANCELADO";
   creadoEn: string;

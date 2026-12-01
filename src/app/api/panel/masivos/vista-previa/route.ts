@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { listarInscripciones } from "@/lib/almacen";
 import { enviarCorreo, MODO_CORREO } from "@/lib/correos/enviar";
-import { correoMasivo } from "@/lib/correos/plantillas";
+import { correoMasivo, correoMasivoSuelto } from "@/lib/correos/plantillas";
 import { destinatariosDe } from "@/lib/masivos";
 import { COOKIE_SESION, leerSesion } from "@/lib/sesion";
 import type { FiltroAudiencia, Inscripcion } from "@/lib/tipos";
@@ -69,6 +69,14 @@ export async function POST(peticion: NextRequest) {
   }
 
   const contenido = correoMasivo(ejemplo, datos);
+  /*
+   * El de la lista se devuelve siempre, no solo cuando hay externos: quien
+   * está a punto de escribirle a gente que no se ha inscrito tiene que poder
+   * ver ese correo antes, y son dos correos distintos de verdad —uno saluda
+   * por el nombre y enlaza a su inscripción, el otro no puede y en cambio
+   * explica por qué le llega.
+   */
+  const contenidoSuelto = correoMasivoSuelto(datos);
 
   if (datos.enviarA) {
     if (MODO_CORREO !== "zeptomail") {
@@ -78,12 +86,16 @@ export async function POST(peticion: NextRequest) {
       );
     }
     try {
+      // La prueba sale en la versión que corresponda a lo que se va a mandar:
+      // si la campaña es solo para una lista externa, probar con la de
+      // inscritos enseñaría un correo que nadie va a recibir.
+      const paraProbar = alcanzados.length > 0 ? contenido : contenidoSuelto;
       await enviarCorreo({
         para: datos.enviarA,
         plantilla: "masivo-prueba",
         contenido: {
-          ...contenido,
-          asunto: `[PRUEBA] ${contenido.asunto}`,
+          ...paraProbar,
+          asunto: `[PRUEBA] ${paraProbar.asunto}`,
         },
         // Sin `referencia` ni `envioMasivoId` a propósito: una prueba no puede
         // contar como que ese ciclista ya recibió la campaña.
@@ -100,6 +112,7 @@ export async function POST(peticion: NextRequest) {
 
   return NextResponse.json({
     html: contenido.html,
+    htmlSuelto: contenidoSuelto.html,
     asunto: contenido.asunto,
     destinatarios: alcanzados.length,
     ejemplo: `${ejemplo.ciclista.nombres} ${ejemplo.ciclista.apellidos}`,

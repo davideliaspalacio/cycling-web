@@ -370,3 +370,10 @@ ALTER TABLE correos ADD COLUMN IF NOT EXISTS envio_masivo_id uuid;
 -- Para "¿a quién le falta de esta campaña?", que se pregunta en cada lote.
 CREATE INDEX IF NOT EXISTS correos_envio_masivo_idx
   ON correos (envio_masivo_id) WHERE envio_masivo_id IS NOT NULL;
+
+-- La lista de correos sueltos de una campaña: direcciones que no tienen
+-- inscripción, de la base de contactos que ya tenía la organización. Se
+-- guardan con la campaña y no en una tabla aparte porque no son entidades del
+-- sistema: son el texto que alguien pegó esa vez.
+ALTER TABLE envios_masivos
+  ADD COLUMN IF NOT EXISTS externos jsonb NOT NULL DEFAULT '[]'::jsonb;

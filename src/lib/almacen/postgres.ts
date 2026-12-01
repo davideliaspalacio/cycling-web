@@ -567,6 +567,7 @@ type FilaMasivo = {
   boton_texto: string | null;
   boton_url: string | null;
   filtro: FiltroAudiencia;
+  externos: string[] | null;
   destinatarios: number;
   estado: EnvioMasivo["estado"];
   creado_en: Date;
@@ -583,6 +584,7 @@ function aMasivo(f: FilaMasivo): EnvioMasivo {
     botonTexto: f.boton_texto ?? undefined,
     botonUrl: f.boton_url ?? undefined,
     filtro: f.filtro ?? {},
+    externos: f.externos ?? [],
     destinatarios: f.destinatarios,
     estado: f.estado,
     creadoEn: f.creado_en.toISOString(),
@@ -594,9 +596,9 @@ function aMasivo(f: FilaMasivo): EnvioMasivo {
 export async function crearEnvioMasivo(envio: EnvioMasivo): Promise<void> {
   await consultar(
     `INSERT INTO envios_masivos (
-       id, asunto, titulo, cuerpo, boton_texto, boton_url, filtro,
+       id, asunto, titulo, cuerpo, boton_texto, boton_url, filtro, externos,
        destinatarios, estado, creado_por
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [
       envio.id,
       envio.asunto,
@@ -605,6 +607,7 @@ export async function crearEnvioMasivo(envio: EnvioMasivo): Promise<void> {
       envio.botonTexto ?? null,
       envio.botonUrl ?? null,
       JSON.stringify(envio.filtro),
+      JSON.stringify(envio.externos ?? []),
       envio.destinatarios,
       envio.estado,
       envio.creadoPor,
@@ -650,12 +653,11 @@ export async function marcarEnvioMasivo(
  * no vuelve a recibirla, aunque el navegador reintente o alguien recargue.
  */
 export async function yaRecibieronMasivo(id: string): Promise<Set<string>> {
-  const filas = await consultar<{ referencia: string }>(
-    `SELECT DISTINCT referencia FROM correos
-      WHERE envio_masivo_id = $1 AND referencia IS NOT NULL`,
+  const filas = await consultar<{ para: string }>(
+    `SELECT DISTINCT lower(para) AS para FROM correos WHERE envio_masivo_id = $1`,
     [id],
   );
-  return new Set(filas.map((f) => f.referencia));
+  return new Set(filas.map((f) => f.para));
 }
 
 type FilaEntrega = {

@@ -12,6 +12,8 @@ import type {
   EstadoEntrega,
   Inscripcion,
   ResumenCorreos,
+  EnvioMasivo,
+  FiltroAudiencia,
 } from "../tipos";
 import { CODIGO_ETAPA_HISTORICA } from "../catalogo";
 
@@ -536,8 +538,8 @@ export async function registrarCorreo(correo: CorreoEnviado): Promise<void> {
   await consultar(
     `INSERT INTO correos (
        id, para, asunto, plantilla, html, enviado_en, proveedor, proveedor_id,
-       proveedor_request_id, referencia
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       proveedor_request_id, referencia, envio_masivo_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      ON CONFLICT (id) DO NOTHING`,
     [
       correo.id,
@@ -550,8 +552,110 @@ export async function registrarCorreo(correo: CorreoEnviado): Promise<void> {
       correo.proveedorId ?? null,
       correo.proveedorRequestId ?? null,
       correo.referencia ?? null,
+      correo.envioMasivoId ?? null,
     ],
   );
+}
+
+/* ---------------------------- Envíos masivos ------------------------------ */
+
+type FilaMasivo = {
+  id: string;
+  asunto: string;
+  titulo: string;
+  cuerpo: string;
+  boton_texto: string | null;
+  boton_url: string | null;
+  filtro: FiltroAudiencia;
+  destinatarios: number;
+  estado: EnvioMasivo["estado"];
+  creado_en: Date;
+  creado_por: string;
+  terminado_en: Date | null;
+};
+
+function aMasivo(f: FilaMasivo): EnvioMasivo {
+  return {
+    id: f.id,
+    asunto: f.asunto,
+    titulo: f.titulo,
+    cuerpo: f.cuerpo,
+    botonTexto: f.boton_texto ?? undefined,
+    botonUrl: f.boton_url ?? undefined,
+    filtro: f.filtro ?? {},
+    destinatarios: f.destinatarios,
+    estado: f.estado,
+    creadoEn: f.creado_en.toISOString(),
+    creadoPor: f.creado_por,
+    terminadoEn: f.terminado_en?.toISOString(),
+  };
+}
+
+export async function crearEnvioMasivo(envio: EnvioMasivo): Promise<void> {
+  await consultar(
+    `INSERT INTO envios_masivos (
+       id, asunto, titulo, cuerpo, boton_texto, boton_url, filtro,
+       destinatarios, estado, creado_por
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [
+      envio.id,
+      envio.asunto,
+      envio.titulo,
+      envio.cuerpo,
+      envio.botonTexto ?? null,
+      envio.botonUrl ?? null,
+      JSON.stringify(envio.filtro),
+      envio.destinatarios,
+      envio.estado,
+      envio.creadoPor,
+    ],
+  );
+}
+
+export async function listarEnviosMasivos(): Promise<EnvioMasivo[]> {
+  const filas = await consultar<FilaMasivo>(
+    `SELECT * FROM envios_masivos ORDER BY creado_en DESC LIMIT 50`,
+  );
+  return filas.map(aMasivo);
+}
+
+export async function envioMasivoPorId(
+  id: string,
+): Promise<EnvioMasivo | undefined> {
+  const filas = await consultar<FilaMasivo>(
+    `SELECT * FROM envios_masivos WHERE id = $1`,
+    [id],
+  );
+  return filas[0] ? aMasivo(filas[0]) : undefined;
+}
+
+export async function marcarEnvioMasivo(
+  id: string,
+  estado: EnvioMasivo["estado"],
+): Promise<void> {
+  await consultar(
+    `UPDATE envios_masivos
+        SET estado = $2,
+            terminado_en = CASE WHEN $2 IN ('ENVIADO','CANCELADO')
+                                THEN now() ELSE terminado_en END
+      WHERE id = $1`,
+    [id, estado],
+  );
+}
+
+/**
+ * A quién ya se le mandó esta campaña.
+ *
+ * Es lo que hace que un lote se pueda reintentar sin miedo: el que tiene fila
+ * no vuelve a recibirla, aunque el navegador reintente o alguien recargue.
+ */
+export async function yaRecibieronMasivo(id: string): Promise<Set<string>> {
+  const filas = await consultar<{ referencia: string }>(
+    `SELECT DISTINCT referencia FROM correos
+      WHERE envio_masivo_id = $1 AND referencia IS NOT NULL`,
+    [id],
+  );
+  return new Set(filas.map((f) => f.referencia));
 }
 
 type FilaEntrega = {
@@ -566,6 +670,7 @@ type FilaEntrega = {
 };
 
 type FilaCorreo = FilaEntrega & {
+  envio_masivo_id: string | null;
   id: string;
   para: string;
   asunto: string;
@@ -601,6 +706,7 @@ const aCorreo = (f: FilaCorreo): CorreoEnviado => ({
   proveedorId: f.proveedor_id ?? undefined,
   proveedorRequestId: f.proveedor_request_id ?? undefined,
   referencia: f.referencia ?? undefined,
+  envioMasivoId: f.envio_masivo_id ?? undefined,
 });
 
 export async function listarCorreos(): Promise<CorreoEnviado[]> {

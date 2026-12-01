@@ -316,8 +316,44 @@ export type EntregaCorreo = {
   quejaEn?: string;
 };
 
+/** Una campaña de correo masivo. Ver `envios_masivos` en el esquema. */
+export type EnvioMasivo = {
+  id: string;
+  asunto: string;
+  /** El titular grande dentro del correo; suele repetir el asunto, no siempre. */
+  titulo: string;
+  /** Tal como se escribió: un párrafo por línea en blanco. Nunca HTML. */
+  cuerpo: string;
+  botonTexto?: string;
+  botonUrl?: string;
+  filtro: FiltroAudiencia;
+  /** Cuántos cumplían el filtro al crearla. No se recalcula. */
+  destinatarios: number;
+  estado: "BORRADOR" | "ENVIANDO" | "ENVIADO" | "CANCELADO";
+  creadoEn: string;
+  creadoPor: string;
+  terminadoEn?: string;
+};
+
+/**
+ * A quién se le manda una campaña.
+ *
+ * Una lista vacía o ausente significa «todos», no «ninguno»: el caso normal es
+ * escribirle a todo el mundo, y obligar a marcar los seis estados para eso
+ * sería una trampa en la que se cae un martes a las once de la noche.
+ */
+export type FiltroAudiencia = {
+  etapa?: string;
+  estados?: EstadoInscripcion[];
+  categorias?: string[];
+  /** Solo a quien todavía debe dinero. */
+  soloConSaldo?: boolean;
+};
+
 export type CorreoEnviado = EntregaCorreo & {
   id: string;
+  /** La campaña que lo generó, si salió de un envío masivo. */
+  envioMasivoId?: string;
   para: string;
   asunto: string;
   plantilla: string;

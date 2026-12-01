@@ -325,3 +325,48 @@ CREATE TABLE IF NOT EXISTS limite_peticiones (
 -- Para el barrido de las vencidas.
 CREATE INDEX IF NOT EXISTS limite_peticiones_expira_idx
   ON limite_peticiones (expira_en);
+
+-- ---------------------------------------------------------------------------
+-- Envíos masivos
+-- ---------------------------------------------------------------------------
+-- Una campaña: un asunto, un cuerpo y a quién se le manda. Las filas de
+-- `correos` siguen siendo una por destinatario, enlazadas por
+-- `correos.envio_masivo_id`. Eso evita una tabla de destinatarios y da la
+-- idempotencia gratis: quién ya lo recibió es quién tiene su fila.
+--
+-- **El cuerpo se guarda tal como se escribió**, no el HTML. Así una campaña se
+-- puede duplicar y reescribir, y el día que cambie la plantilla las antiguas
+-- se siguen leyendo igual. El HTML de cada correo ya queda guardado en su
+-- fila de `correos`, que es donde hace falta para responder "¿qué le llegó?".
+CREATE TABLE IF NOT EXISTS envios_masivos (
+  id            uuid        PRIMARY KEY,
+  asunto        text        NOT NULL,
+  titulo        text        NOT NULL,
+  cuerpo        text        NOT NULL,
+  boton_texto   text,
+  boton_url     text,
+  -- El filtro con el que se eligió la audiencia, para poder explicar después
+  -- a quién se le mandó sin tener que deducirlo de las filas.
+  filtro        jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  -- Cuántos cumplían el filtro cuando se creó. No se recalcula: si alguien se
+  -- inscribe a mitad del envío no entra, y el número sigue cuadrando.
+  destinatarios integer     NOT NULL DEFAULT 0,
+  estado        text        NOT NULL DEFAULT 'BORRADOR',
+  creado_en     timestamptz NOT NULL DEFAULT now(),
+  creado_por    text        NOT NULL,
+  terminado_en  timestamptz
+);
+
+ALTER TABLE envios_masivos DROP CONSTRAINT IF EXISTS envios_masivos_estado_check;
+ALTER TABLE envios_masivos ADD CONSTRAINT envios_masivos_estado_check
+  CHECK (estado IN ('BORRADOR','ENVIANDO','ENVIADO','CANCELADO'));
+
+CREATE INDEX IF NOT EXISTS envios_masivos_creado_idx
+  ON envios_masivos (creado_en DESC);
+
+-- Qué campaña generó cada correo. Nulo en todos los transaccionales.
+ALTER TABLE correos ADD COLUMN IF NOT EXISTS envio_masivo_id uuid;
+
+-- Para "¿a quién le falta de esta campaña?", que se pregunta en cada lote.
+CREATE INDEX IF NOT EXISTS correos_envio_masivo_idx
+  ON correos (envio_masivo_id) WHERE envio_masivo_id IS NOT NULL;

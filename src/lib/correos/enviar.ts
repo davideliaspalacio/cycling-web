@@ -86,6 +86,8 @@ export async function enviarCorreo(params: {
   plantilla: string;
   contenido: PlantillaCorreo;
   referencia?: string;
+  /** La campaña que lo generó, si sale de un envío masivo. */
+  envioMasivoId?: string;
 }): Promise<{ id: string; proveedor: typeof MODO_CORREO }> {
   const id = randomUUID();
   let proveedorId: string | undefined;
@@ -148,6 +150,7 @@ export async function enviarCorreo(params: {
     proveedorId,
     proveedorRequestId,
     referencia: params.referencia,
+    envioMasivoId: params.envioMasivoId,
     // Nadie ha dicho todavía que haya llegado, y aceptado no es entregado.
     estadoEntrega: "SIN_CONFIRMAR",
   });

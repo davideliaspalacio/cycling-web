@@ -10,6 +10,7 @@ import type {
   EstadoEntrega,
   Inscripcion,
   ResumenCorreos,
+  EnvioMasivo,
 } from "../tipos";
 import { CODIGO_ETAPA_HISTORICA } from "../catalogo";
 
@@ -27,6 +28,7 @@ const ARCHIVO_INSCRIPCIONES = path.join(DIR, "inscripciones.json");
 const ARCHIVO_CORREOS = path.join(DIR, "correos.json");
 const ARCHIVO_ABONOS = path.join(DIR, "abonos.json");
 const ARCHIVO_CODIGOS = path.join(DIR, "codigos.json");
+const ARCHIVO_MASIVOS = path.join(DIR, "masivos.json");
 
 type Tabla<T> = { registros: T[] };
 
@@ -558,4 +560,48 @@ export async function borrarCodigo(
     await escribir(ARCHIVO_CODIGOS, tabla);
     return "BORRADO";
   });
+}
+
+/* ---------------------------- Envíos masivos ------------------------------ */
+
+export async function crearEnvioMasivo(envio: EnvioMasivo): Promise<void> {
+  const { registros } = await leer<EnvioMasivo>(ARCHIVO_MASIVOS);
+  registros.push(envio);
+  await escribir(ARCHIVO_MASIVOS, { registros });
+}
+
+export async function listarEnviosMasivos(): Promise<EnvioMasivo[]> {
+  const { registros } = await leer<EnvioMasivo>(ARCHIVO_MASIVOS);
+  return [...registros].sort((a, b) => b.creadoEn.localeCompare(a.creadoEn));
+}
+
+export async function envioMasivoPorId(
+  id: string,
+): Promise<EnvioMasivo | undefined> {
+  const { registros } = await leer<EnvioMasivo>(ARCHIVO_MASIVOS);
+  return registros.find((e) => e.id === id);
+}
+
+export async function marcarEnvioMasivo(
+  id: string,
+  estado: EnvioMasivo["estado"],
+): Promise<void> {
+  const { registros } = await leer<EnvioMasivo>(ARCHIVO_MASIVOS);
+  const envio = registros.find((e) => e.id === id);
+  if (!envio) return;
+  envio.estado = estado;
+  if (estado === "ENVIADO" || estado === "CANCELADO") {
+    envio.terminadoEn = new Date().toISOString();
+  }
+  await escribir(ARCHIVO_MASIVOS, { registros });
+}
+
+/** Ver la nota en `postgres.ts`: es lo que hace reintentable un lote. */
+export async function yaRecibieronMasivo(id: string): Promise<Set<string>> {
+  const { registros } = await leer<CorreoEnviado>(ARCHIVO_CORREOS);
+  return new Set(
+    registros
+      .filter((c) => c.envioMasivoId === id && c.referencia)
+      .map((c) => c.referencia as string),
+  );
 }

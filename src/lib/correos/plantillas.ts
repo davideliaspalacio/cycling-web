@@ -757,3 +757,77 @@ export const PLANTILLAS = {
 } as const;
 
 export type NombrePlantilla = keyof typeof PLANTILLAS;
+
+/* ----------------------------- Correo masivo ------------------------------ */
+
+/**
+ * El correo de una campaña: lo que la organización escribe a mano.
+ *
+ * Usa la misma envoltura que los transaccionales a propósito. Un aviso que
+ * llega con otra pinta parece de otro remitente, y el ciclista que recibió su
+ * confirmación en azul y turquesa tiene que reconocer este de un vistazo.
+ *
+ * ── Por qué el cuerpo no es HTML ───────────────────────────────────────────
+ * Lo escribe una persona que no es técnica, en un textarea. Si lo que teclea
+ * se inyectara como HTML, un `<` suelto rompería el correo de 700 personas y
+ * nadie lo vería hasta que ya salió. Así que se escapa entero y se parte en
+ * párrafos por líneas en blanco, que es como ya escribe todo el mundo.
+ *
+ * El precio es que no se pueden poner negritas. A cambio, ninguna campaña
+ * puede salir rota, y eso vale más.
+ */
+export function correoMasivo(
+  ins: Inscripcion,
+  campana: {
+    asunto: string;
+    titulo: string;
+    cuerpo: string;
+    botonTexto?: string;
+    botonUrl?: string;
+  },
+): PlantillaCorreo {
+  const parrafos = campana.cuerpo
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => parrafo(escapar(p).replace(/\n/g, "<br>")))
+    .join("");
+
+  const cuerpo =
+    parrafos +
+    (campana.botonTexto && campana.botonUrl
+      ? boton(campana.botonTexto, campana.botonUrl)
+      : "") +
+    // Siempre el enlace a su propia inscripción: el 90% de las respuestas a un
+    // correo masivo son "¿cuánto debo?" y "¿cuál es mi referencia?".
+    parrafo(
+      `Tu inscripción, con tu referencia y lo que llevas pagado, está siempre en ` +
+        `<a href="${urlPortal(ins)}" style="color:#1f7a8c;font-weight:700">tu portal</a>.`,
+    );
+
+  return {
+    asunto: campana.asunto,
+    html: envoltura({
+      eyebrow: "Santander Xtreme",
+      titulo: campana.titulo,
+      cuerpo,
+      ins,
+    }),
+    texto:
+      campana.cuerpo +
+      (campana.botonUrl ? `\n\n${campana.botonTexto}: ${campana.botonUrl}` : "") +
+      `\n\nTu inscripción: ${urlPortal(ins)}`,
+  };
+}
+
+/**
+ * Escapa lo que escribió una persona antes de meterlo en el HTML del correo.
+ * Sin esto, un "<" o un "&" en un texto normal rompe el correo entero.
+ */
+function escapar(texto: string): string {
+  return texto
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}

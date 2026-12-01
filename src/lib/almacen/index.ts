@@ -63,6 +63,11 @@ export const registrarCorreo = impl.registrarCorreo;
 export const listarCorreos = impl.listarCorreos;
 export const correoPorId = impl.correoPorId;
 export const ultimoCorreoPorPlantilla = impl.ultimoCorreoPorPlantilla;
+export const crearEnvioMasivo = impl.crearEnvioMasivo;
+export const listarEnviosMasivos = impl.listarEnviosMasivos;
+export const envioMasivoPorId = impl.envioMasivoPorId;
+export const marcarEnvioMasivo = impl.marcarEnvioMasivo;
+export const yaRecibieronMasivo = impl.yaRecibieronMasivo;
 // Seguimiento de entrega: lo que los webhooks del proveedor van anotando
 // encima de un correo ya enviado, y lo que /panel/correos lee de ahí.
 export const correoDelProveedor = impl.correoDelProveedor;

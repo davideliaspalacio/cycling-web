@@ -377,3 +377,38 @@ CREATE INDEX IF NOT EXISTS correos_envio_masivo_idx
 -- sistema: son el texto que alguien pegó esa vez.
 ALTER TABLE envios_masivos
   ADD COLUMN IF NOT EXISTS externos jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+-- En qué modo se escribió el cuerpo de la campaña. `simple` es el texto con
+-- marcas (**negrita**, listas) que se escapa antes de nada; `html` es un
+-- diseño pegado de otra herramienta, que no se escapa y solo se limpia.
+ALTER TABLE envios_masivos
+  ADD COLUMN IF NOT EXISTS formato text NOT NULL DEFAULT 'simple';
+
+ALTER TABLE envios_masivos DROP CONSTRAINT IF EXISTS envios_masivos_formato_check;
+ALTER TABLE envios_masivos ADD CONSTRAINT envios_masivos_formato_check
+  CHECK (formato IN ('simple','html'));
+
+-- ---------------------------------------------------------------------------
+-- Plantillas de correo
+-- ---------------------------------------------------------------------------
+-- Un correo guardado con nombre para volver a usarlo. No se manda: se carga en
+-- el redactor y desde ahí se envía como cualquier otra campaña.
+--
+-- No guarda a quién va. La audiencia es la decisión que hay que volver a tomar
+-- cada vez —el recordatorio de cuota del mes pasado no va a los mismos que el
+-- de este— y heredarla sin querer es justo el error que no se puede deshacer.
+CREATE TABLE IF NOT EXISTS plantillas_correo (
+  id          uuid        PRIMARY KEY,
+  nombre      text        NOT NULL UNIQUE,
+  asunto      text        NOT NULL,
+  titulo      text        NOT NULL,
+  cuerpo      text        NOT NULL,
+  boton_texto text,
+  boton_url   text,
+  formato     text        NOT NULL DEFAULT 'simple',
+  creado_en   timestamptz NOT NULL DEFAULT now(),
+  creado_por  text        NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS plantillas_correo_nombre_idx
+  ON plantillas_correo (nombre);

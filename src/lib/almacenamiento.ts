@@ -137,6 +137,77 @@ export async function guardarEvidencia(
   return { clave, sha256, bytes: contenido.byteLength, tipo };
 }
 
+/* --------------------- Imágenes de los correos masivos --------------------- */
+
+/** Lo que pesa como mucho una imagen de correo. Más es maltratar al que abre. */
+export const MAX_BYTES_IMAGEN = 3 * 1024 * 1024;
+
+export type TipoImagen = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+
+const EXTENSIONES_IMAGEN: Record<TipoImagen, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+export const TIPOS_IMAGEN = Object.keys(EXTENSIONES_IMAGEN) as TipoImagen[];
+export const ACEPTA_IMAGEN_HTML = TIPOS_IMAGEN.join(",");
+
+/**
+ * Sube una imagen para meterla en un correo, y devuelve su dirección pública.
+ *
+ * **Pública, al revés que las evidencias**, y es la diferencia que importa:
+ * una evidencia es el comprobante bancario de una persona y va con URL firmada
+ * de diez minutos; esto es un afiche que tienen que poder ver setecientos
+ * buzones durante meses. Un cliente de correo no sigue redirecciones ni
+ * renueva un enlace firmado: si la URL caduca, la imagen sale rota para
+ * siempre en un correo que ya no se puede corregir.
+ *
+ * Por eso no se sube aquí nada que no sea una imagen de campaña, y por eso el
+ * tipo se comprueba por los bytes y no por lo que diga el navegador.
+ */
+export async function subirImagenCampana(
+  contenido: Uint8Array,
+  tipo: TipoImagen,
+): Promise<{ url: string }> {
+  const clave = `campanas/${randomUUID()}.${EXTENSIONES_IMAGEN[tipo]}`;
+  const cuerpo = Buffer.from(contenido);
+
+  if (TOKEN) {
+    const subido = await put(clave, cuerpo, {
+      access: "public",
+      contentType: tipo,
+      token: TOKEN,
+      addRandomSuffix: false,
+    });
+    return { url: subido.url };
+  }
+
+  /*
+   * Sin token —la demo local— se guarda en `public/campanas/`, que Next sirve
+   * tal cual. Es la única carpeta pública del proyecto; las evidencias nunca
+   * van ahí, y por eso esta función tiene su propio destino en vez de reusar
+   * el de ellas.
+   */
+  const destino = path.join(process.cwd(), "public", clave);
+  await fs.mkdir(path.dirname(destino), { recursive: true });
+  await fs.writeFile(destino, cuerpo);
+  const base = process.env.URL_PUBLICA ?? "http://localhost:3000";
+  return { url: `${base}/${clave}` };
+}
+
+/** El tipo real de una imagen, por sus bytes y no por lo que diga el cliente. */
+export function tipoDeImagen(bytes: Uint8Array): TipoImagen | null {
+  if (empiezaCon(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (empiezaCon(bytes, [0x89, 0x50, 0x4e, 0x47])) return "image/png";
+  if (empiezaCon(bytes, [0x47, 0x49, 0x46, 0x38])) return "image/gif";
+  if (textoEn(bytes, 0, 4) === "RIFF" && textoEn(bytes, 8, 4) === "WEBP") {
+    return "image/webp";
+  }
+  return null;
+}
+
 /* -------------------------------- Leer ------------------------------------ */
 
 /**

@@ -68,6 +68,9 @@ export const listarEnviosMasivos = impl.listarEnviosMasivos;
 export const envioMasivoPorId = impl.envioMasivoPorId;
 export const marcarEnvioMasivo = impl.marcarEnvioMasivo;
 export const yaRecibieronMasivo = impl.yaRecibieronMasivo;
+export const listarPlantillas = impl.listarPlantillas;
+export const guardarPlantilla = impl.guardarPlantilla;
+export const borrarPlantilla = impl.borrarPlantilla;
 // Seguimiento de entrega: lo que los webhooks del proveedor van anotando
 // encima de un correo ya enviado, y lo que /panel/correos lee de ahí.
 export const correoDelProveedor = impl.correoDelProveedor;

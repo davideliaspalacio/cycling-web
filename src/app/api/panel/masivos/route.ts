@@ -36,12 +36,13 @@ const esquemaFiltro = z.object({
 const esquemaCampana = z.object({
   asunto: z.string().trim().min(4, "El asunto es muy corto.").max(160),
   titulo: z.string().trim().min(3, "Falta el titular.").max(120),
-  cuerpo: z.string().trim().min(20, "El mensaje es muy corto.").max(8000),
+  cuerpo: z.string().trim().min(20, "El mensaje es muy corto.").max(200_000),
   botonTexto: z.string().trim().max(60).optional(),
   botonUrl: z.string().trim().url("El enlace del botón no es válido.").optional(),
   filtro: esquemaFiltro.default({}),
   /** La lista pegada a mano, tal cual; aquí se parte y se valida. */
   listaExterna: z.string().max(200_000).optional(),
+  formato: z.enum(["simple", "html"]).default("simple"),
 });
 
 export async function GET(peticion: NextRequest) {
@@ -109,6 +110,7 @@ export async function POST(peticion: NextRequest) {
     botonUrl: datos.botonUrl,
     filtro,
     externos,
+    formato: datos.formato,
     destinatarios: destinatarios.length + externos.length,
     estado: "BORRADOR",
     creadoEn: new Date().toISOString(),

@@ -51,3 +51,6 @@ entregables/*.pdf
 
 # Registro del servidor de Excalidraw: ruido local, no código.
 excalidraw.log
+
+# Imágenes de campañas subidas en local (en producción van a Blob).
+public/campanas/

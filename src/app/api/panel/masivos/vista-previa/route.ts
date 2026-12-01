@@ -25,7 +25,7 @@ export const dynamic = "force-dynamic";
 const esquema = z.object({
   asunto: z.string().trim().min(1).max(160),
   titulo: z.string().trim().min(1).max(120),
-  cuerpo: z.string().trim().min(1).max(8000),
+  cuerpo: z.string().trim().min(1).max(200_000),
   botonTexto: z.string().trim().max(60).optional(),
   botonUrl: z.string().trim().url().optional(),
   filtro: z
@@ -36,6 +36,7 @@ const esquema = z.object({
       soloConSaldo: z.boolean().optional(),
     })
     .default({}),
+  formato: z.enum(["simple", "html"]).default("simple"),
   /** Si viene, además de la vista previa manda una prueba a esa dirección. */
   enviarA: z.string().trim().email().optional(),
 });

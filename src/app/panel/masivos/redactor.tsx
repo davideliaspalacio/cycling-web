@@ -26,6 +26,17 @@ import { Boton, Campo, Chip, Tarjeta } from "@/components/ui";
 
 type Opcion = { codigo: string; nombre: string };
 
+type Plantilla = {
+  id: string;
+  nombre: string;
+  asunto: string;
+  titulo: string;
+  cuerpo: string;
+  botonTexto?: string;
+  botonUrl?: string;
+  formato: "simple" | "html";
+};
+
 type Cuenta = {
   total: number;
   inscritos: number;
@@ -58,6 +69,10 @@ export function Redactor({
   const [cats, setCats] = useState<string[]>([]);
   const [soloConSaldo, setSoloConSaldo] = useState(false);
   const [listaExterna, setListaExterna] = useState("");
+  const [formato, setFormato] = useState<"simple" | "html">("simple");
+  const [plantillas, setPlantillas] = useState<Plantilla[]>([]);
+  const [nombrePlantilla, setNombrePlantilla] = useState("");
+  const [subiendo, setSubiendo] = useState(false);
 
   const [asunto, setAsunto] = useState("");
   const [titulo, setTitulo] = useState("");
@@ -139,6 +154,7 @@ export function Redactor({
       botonUrl: botonUrl.trim() || undefined,
       filtro: filtro(),
       listaExterna: listaExterna || undefined,
+      formato,
     };
   }
 
@@ -252,6 +268,124 @@ export function Redactor({
       }
     }
     setOcupado(false);
+  }
+
+  /* -------------------------- Plantillas guardadas ------------------------ */
+
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/panel/masivos/plantillas");
+        const d = (await r.json()) as { plantillas?: Plantilla[] };
+        if (!cancelado && d.plantillas) setPlantillas(d.plantillas);
+      } catch {
+        /* Sin plantillas se puede escribir igual; no vale un error en pantalla. */
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+
+  function cargarPlantilla(p: Plantilla) {
+    setAsunto(p.asunto);
+    setTitulo(p.titulo);
+    setCuerpo(p.cuerpo);
+    setBotonTexto(p.botonTexto ?? "");
+    setBotonUrl(p.botonUrl ?? "");
+    setFormato(p.formato);
+    setNombrePlantilla(p.nombre);
+    setVista(null);
+    // La audiencia NO se carga: es la decisión que hay que volver a tomar cada
+    // vez, y heredarla sin darse cuenta manda el correo a quien no tocaba.
+    setAviso(
+      `Cargada "${p.nombre}". Revisa a quién le va: eso no se guarda en la plantilla.`,
+    );
+  }
+
+  async function guardarComoPlantilla() {
+    setError(null);
+    setAviso(null);
+    const nombre = nombrePlantilla.trim();
+    if (nombre.length < 3) {
+      setError("Ponle un nombre a la plantilla para poder guardarla.");
+      return;
+    }
+    if (!asunto.trim() || !cuerpo.trim()) {
+      setError("Escribe al menos el asunto y el mensaje.");
+      return;
+    }
+    setOcupado(true);
+    try {
+      const r = await fetch("/api/panel/masivos/plantillas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre,
+          asunto: asunto.trim(),
+          titulo: titulo.trim() || asunto.trim(),
+          cuerpo: cuerpo.trim(),
+          botonTexto: botonTexto.trim() || undefined,
+          botonUrl: botonUrl.trim() || undefined,
+          formato,
+        }),
+      });
+      const d = (await r.json()) as { plantillas?: Plantilla[]; error?: string };
+      if (!r.ok) {
+        setError(d.error ?? "No se pudo guardar.");
+        return;
+      }
+      setPlantillas(d.plantillas ?? []);
+      setAviso(`Guardada como "${nombre}".`);
+    } catch {
+      setError("No se pudo conectar.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function borrarPlantilla(p: Plantilla) {
+    if (!window.confirm(`¿Borrar la plantilla "${p.nombre}"?`)) return;
+    setOcupado(true);
+    try {
+      const r = await fetch(`/api/panel/masivos/plantillas?id=${p.id}`, {
+        method: "DELETE",
+      });
+      const d = (await r.json()) as { plantillas?: Plantilla[] };
+      if (d.plantillas) setPlantillas(d.plantillas);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /* ------------------------------- Imágenes ------------------------------- */
+
+  async function subirImagen(archivo: File) {
+    setError(null);
+    setAviso(null);
+    setSubiendo(true);
+    try {
+      const cuerpoForm = new FormData();
+      cuerpoForm.append("archivo", archivo);
+      const r = await fetch("/api/panel/masivos/imagen", {
+        method: "POST",
+        body: cuerpoForm,
+      });
+      const d = (await r.json()) as { marca?: string; error?: string };
+      if (!r.ok || !d.marca) {
+        setError(d.error ?? "No se pudo subir la imagen.");
+        return;
+      }
+      // Se añade al final en vez de en el cursor: saber dónde está el cursor
+      // dentro de un textarea es frágil, y moverla una línea es trivial.
+      setCuerpo((c) => `${c.trimEnd()}\n\n${d.marca}\n`);
+      setAviso("Imagen añadida al final del mensaje. Muévela donde la quieras.");
+    } catch {
+      setError("No se pudo subir la imagen.");
+    } finally {
+      setSubiendo(false);
+    }
   }
 
   const puedeMandar = Boolean(
@@ -395,6 +529,75 @@ export function Redactor({
           2 · Qué dice
         </h3>
 
+        {plantillas.length > 0 && (
+          <div className="mt-4 rounded-2xl border-[3px] border-tinta bg-marea/40 p-4">
+            <p className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.14em] text-tinta/70">
+              Tus plantillas
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {plantillas.map((p) => (
+                <span
+                  key={p.id}
+                  className="flex items-center gap-1 rounded-full border-[3px] border-tinta bg-nube px-3 py-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => cargarPlantilla(p)}
+                    className="text-[0.82rem] font-semibold hover:underline"
+                  >
+                    {p.nombre}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Borrar la plantilla ${p.nombre}`}
+                    onClick={() => borrarPlantilla(p)}
+                    className="px-1 text-[0.9rem] font-bold text-tinta/50 hover:text-alerta"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <p className="mt-2 text-[0.8rem] text-tinta/70">
+              Al cargar una, se trae el texto pero <strong>no a quién va</strong>.
+              Eso se vuelve a elegir cada vez.
+            </p>
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {[
+            ["simple", "Texto con formato"],
+            ["html", "HTML (avanzado)"],
+          ].map(([valor, texto]) => (
+            <button
+              key={valor}
+              type="button"
+              onClick={() => {
+                setFormato(valor as "simple" | "html");
+                setVista(null);
+              }}
+              className={`rounded-full border-[3px] border-tinta px-3 py-1.5 text-[0.82rem] font-semibold ${
+                formato === valor ? "bg-turquesa" : "bg-transparent"
+              }`}
+            >
+              {texto}
+            </button>
+          ))}
+        </div>
+
+        {formato === "html" && (
+          <p className="mt-3 rounded-2xl border-[3px] border-tinta bg-sol px-4 py-3 text-[0.84rem] font-semibold leading-snug">
+            Modo avanzado. Lo que pegues se manda como HTML: si una etiqueta
+            queda mal cerrada, el correo sale roto para todo el mundo y no se
+            puede corregir después. Se quita lo que nunca debe ir en un correo
+            (scripts, formularios), pero el resto es tu responsabilidad.{" "}
+            <strong>Mándate una prueba antes, sí o sí.</strong> Si pegas un
+            diseño completo, se manda tal cual y pierde el pie con los datos del
+            evento.
+          </p>
+        )}
+
         <div className="mt-4 flex flex-col gap-4">
           <Campo
             id="asunto"
@@ -431,20 +634,72 @@ export function Redactor({
             id="cuerpo"
             etiqueta="El mensaje"
             obligatorio
-            ayuda="Escribe normal. Deja una línea en blanco entre párrafos. No hace falta HTML ni saber nada técnico."
+            ayuda={
+              formato === "simple"
+                ? "Escribe normal. Una línea en blanco entre párrafos."
+                : "Pega aquí tu HTML. Puede ser un trozo o un diseño completo."
+            }
           >
-            <textarea
-              id="cuerpo"
-              className="campo min-h-48 resize-y"
-              maxLength={8000}
-              value={cuerpo}
-              onChange={(e) => setCuerpo(e.target.value)}
-              placeholder={
-                "Hola, te escribimos del Santander Xtreme.\n\n" +
-                "La entrega de kits será el viernes 2 de julio de 9 a 6 en el parque principal de Barichara. Lleva tu documento.\n\n" +
-                "Nos vemos en la línea de salida."
-              }
-            />
+            <>
+              <textarea
+                id="cuerpo"
+                className={`campo min-h-48 resize-y ${formato === "html" ? "font-mono text-[0.82rem]" : ""}`}
+                maxLength={200_000}
+                value={cuerpo}
+                onChange={(e) => setCuerpo(e.target.value)}
+                placeholder={
+                  formato === "html"
+                    ? '<h1>Entrega de kits</h1>\n<p>La entrega es el viernes...</p>'
+                    : "Hola, te escribimos del Santander Xtreme.\n\n" +
+                      "La entrega de kits será el **viernes 2 de julio** de 9 a 6 en el parque principal de Barichara.\n\n" +
+                      "- Lleva tu documento\n- Llega antes de las 5\n\n" +
+                      "Nos vemos en la línea de salida."
+                }
+              />
+
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <label className="cursor-pointer rounded-full border-[3px] border-tinta bg-nube px-3 py-1.5 text-[0.82rem] font-semibold">
+                  {subiendo ? "Subiendo…" : "Añadir una imagen"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    disabled={subiendo}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void subirImagen(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <span className="text-[0.8rem] text-tinta/60">
+                  JPG, PNG, WEBP o GIF, hasta 3 MB.
+                </span>
+              </div>
+
+              {formato === "simple" && (
+                <div className="mt-3 rounded-2xl border-[3px] border-tinta bg-marea/40 px-4 py-3 text-[0.82rem] leading-relaxed">
+                  <strong>Cómo dar formato</strong>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                    <li>
+                      <code className="raya-mono">**negrita**</code> → <strong>negrita</strong>
+                    </li>
+                    <li>
+                      <code className="raya-mono">_cursiva_</code> → <em>cursiva</em>
+                    </li>
+                    <li>
+                      <code className="raya-mono">## Un subtítulo</code> (en su propia línea)
+                    </li>
+                    <li>
+                      <code className="raya-mono">- cada línea</code> para una lista con viñetas
+                    </li>
+                    <li>
+                      <code className="raya-mono">[el texto](https://...)</code> para un enlace
+                    </li>
+                  </ul>
+                </div>
+              )}
+            </>
           </Campo>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -603,6 +858,32 @@ export function Redactor({
             )}
           </div>
         )}
+
+        <div className="mt-6 flex flex-wrap items-end gap-2 border-t-[3px] border-tinta pt-5">
+          <Campo
+            id="nombre-plantilla"
+            etiqueta="Guardar esto como plantilla"
+            ayuda="Para reusarlo otro día sin reescribirlo. Si repites el nombre, se actualiza."
+          >
+            <input
+              id="nombre-plantilla"
+              className="campo"
+              maxLength={80}
+              value={nombrePlantilla}
+              onChange={(e) => setNombrePlantilla(e.target.value)}
+              placeholder="Recordatorio de cuota vencida"
+            />
+          </Campo>
+          <Boton
+            type="button"
+            tono="nube"
+            className="mb-1"
+            onClick={guardarComoPlantilla}
+            disabled={ocupado || !nombrePlantilla.trim()}
+          >
+            Guardar plantilla
+          </Boton>
+        </div>
 
         <div className="mt-6 border-t-[3px] border-tinta pt-5">
           <Boton

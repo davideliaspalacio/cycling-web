@@ -11,6 +11,7 @@ import type {
   Inscripcion,
   ResumenCorreos,
   EnvioMasivo,
+  PlantillaGuardada,
 } from "../tipos";
 import { CODIGO_ETAPA_HISTORICA } from "../catalogo";
 
@@ -29,6 +30,7 @@ const ARCHIVO_CORREOS = path.join(DIR, "correos.json");
 const ARCHIVO_ABONOS = path.join(DIR, "abonos.json");
 const ARCHIVO_CODIGOS = path.join(DIR, "codigos.json");
 const ARCHIVO_MASIVOS = path.join(DIR, "masivos.json");
+const ARCHIVO_PLANTILLAS = path.join(DIR, "plantillas.json");
 
 type Tabla<T> = { registros: T[] };
 
@@ -604,4 +606,26 @@ export async function yaRecibieronMasivo(id: string): Promise<Set<string>> {
       .filter((c) => c.envioMasivoId === id)
       .map((c) => c.para.trim().toLowerCase()),
   );
+}
+
+/* --------------------------- Plantillas guardadas -------------------------- */
+
+export async function listarPlantillas(): Promise<PlantillaGuardada[]> {
+  const { registros } = await leer<PlantillaGuardada>(ARCHIVO_PLANTILLAS);
+  return [...registros].sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+/** Ver la nota en `postgres.ts`: guardar con el mismo nombre pisa, no falla. */
+export async function guardarPlantilla(p: PlantillaGuardada): Promise<void> {
+  const { registros } = await leer<PlantillaGuardada>(ARCHIVO_PLANTILLAS);
+  const sinLaVieja = registros.filter((x) => x.nombre !== p.nombre);
+  sinLaVieja.push(p);
+  await escribir(ARCHIVO_PLANTILLAS, { registros: sinLaVieja });
+}
+
+export async function borrarPlantilla(id: string): Promise<void> {
+  const { registros } = await leer<PlantillaGuardada>(ARCHIVO_PLANTILLAS);
+  await escribir(ARCHIVO_PLANTILLAS, {
+    registros: registros.filter((x) => x.id !== id),
+  });
 }

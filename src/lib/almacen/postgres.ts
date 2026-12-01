@@ -14,6 +14,7 @@ import type {
   ResumenCorreos,
   EnvioMasivo,
   FiltroAudiencia,
+  PlantillaGuardada,
 } from "../tipos";
 import { CODIGO_ETAPA_HISTORICA } from "../catalogo";
 
@@ -568,6 +569,7 @@ type FilaMasivo = {
   boton_url: string | null;
   filtro: FiltroAudiencia;
   externos: string[] | null;
+  formato: EnvioMasivo["formato"];
   destinatarios: number;
   estado: EnvioMasivo["estado"];
   creado_en: Date;
@@ -585,6 +587,7 @@ function aMasivo(f: FilaMasivo): EnvioMasivo {
     botonUrl: f.boton_url ?? undefined,
     filtro: f.filtro ?? {},
     externos: f.externos ?? [],
+    formato: f.formato ?? "simple",
     destinatarios: f.destinatarios,
     estado: f.estado,
     creadoEn: f.creado_en.toISOString(),
@@ -597,8 +600,8 @@ export async function crearEnvioMasivo(envio: EnvioMasivo): Promise<void> {
   await consultar(
     `INSERT INTO envios_masivos (
        id, asunto, titulo, cuerpo, boton_texto, boton_url, filtro, externos,
-       destinatarios, estado, creado_por
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+       formato, destinatarios, estado, creado_por
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [
       envio.id,
       envio.asunto,
@@ -608,6 +611,7 @@ export async function crearEnvioMasivo(envio: EnvioMasivo): Promise<void> {
       envio.botonUrl ?? null,
       JSON.stringify(envio.filtro),
       JSON.stringify(envio.externos ?? []),
+      envio.formato ?? "simple",
       envio.destinatarios,
       envio.estado,
       envio.creadoPor,
@@ -1140,4 +1144,74 @@ export async function borrarCodigo(
   if (borradas.length > 0) return "BORRADO";
   const existe = await codigoPorTexto(codigo);
   return existe ? "CON_USOS" : "NO_EXISTE";
+}
+
+/* --------------------------- Plantillas guardadas -------------------------- */
+
+type FilaPlantilla = {
+  id: string;
+  nombre: string;
+  asunto: string;
+  titulo: string;
+  cuerpo: string;
+  boton_texto: string | null;
+  boton_url: string | null;
+  formato: PlantillaGuardada["formato"];
+  creado_en: Date;
+  creado_por: string;
+};
+
+const aPlantilla = (f: FilaPlantilla): PlantillaGuardada => ({
+  id: f.id,
+  nombre: f.nombre,
+  asunto: f.asunto,
+  titulo: f.titulo,
+  cuerpo: f.cuerpo,
+  botonTexto: f.boton_texto ?? undefined,
+  botonUrl: f.boton_url ?? undefined,
+  formato: f.formato ?? "simple",
+  creadoEn: f.creado_en.toISOString(),
+  creadoPor: f.creado_por,
+});
+
+export async function listarPlantillas(): Promise<PlantillaGuardada[]> {
+  const filas = await consultar<FilaPlantilla>(
+    `SELECT * FROM plantillas_correo ORDER BY nombre`,
+  );
+  return filas.map(aPlantilla);
+}
+
+/**
+ * Guardar pisa la del mismo nombre en vez de fallar.
+ *
+ * El nombre es único y quien guarda «Recordatorio de cuota» por segunda vez
+ * está corrigiendo la de antes, no descubriendo que ya existe. Un error ahí
+ * obligaría a borrar primero para poder guardar, que es trabajo que no aporta.
+ */
+export async function guardarPlantilla(p: PlantillaGuardada): Promise<void> {
+  await consultar(
+    `INSERT INTO plantillas_correo (
+       id, nombre, asunto, titulo, cuerpo, boton_texto, boton_url, formato, creado_por
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+     ON CONFLICT (nombre) DO UPDATE SET
+       asunto = EXCLUDED.asunto, titulo = EXCLUDED.titulo,
+       cuerpo = EXCLUDED.cuerpo, boton_texto = EXCLUDED.boton_texto,
+       boton_url = EXCLUDED.boton_url, formato = EXCLUDED.formato,
+       creado_por = EXCLUDED.creado_por, creado_en = now()`,
+    [
+      p.id,
+      p.nombre,
+      p.asunto,
+      p.titulo,
+      p.cuerpo,
+      p.botonTexto ?? null,
+      p.botonUrl ?? null,
+      p.formato,
+      p.creadoPor,
+    ],
+  );
+}
+
+export async function borrarPlantilla(id: string): Promise<void> {
+  await consultar(`DELETE FROM plantillas_correo WHERE id = $1`, [id]);
 }

@@ -333,6 +333,8 @@ export type EnvioMasivo = {
    * filtro no alcanza a nadie, van solas.
    */
   externos: string[];
+  /** Cómo se escribió el cuerpo. Ver `src/lib/correos/formato.ts`. */
+  formato: "simple" | "html";
   /** Cuántos cumplían el filtro al crearla, externos incluidos. No se recalcula. */
   destinatarios: number;
   estado: "BORRADOR" | "ENVIANDO" | "ENVIADO" | "CANCELADO";
@@ -348,6 +350,20 @@ export type EnvioMasivo = {
  * escribirle a todo el mundo, y obligar a marcar los seis estados para eso
  * sería una trampa en la que se cae un martes a las once de la noche.
  */
+/** Un correo guardado con nombre, para volver a usarlo. No lleva audiencia. */
+export type PlantillaGuardada = {
+  id: string;
+  nombre: string;
+  asunto: string;
+  titulo: string;
+  cuerpo: string;
+  botonTexto?: string;
+  botonUrl?: string;
+  formato: "simple" | "html";
+  creadoEn: string;
+  creadoPor: string;
+};
+
 export type FiltroAudiencia = {
   etapa?: string;
   estados?: EstadoInscripcion[];

@@ -16,6 +16,7 @@ import {
   proximaCuotaDelPlan,
   saldoPendiente,
 } from "../dinero";
+import { renderCuerpo } from "./formato";
 import type { Abono, DatosCiclista, Inscripcion } from "../tipos";
 import { categoriaPorCodigo } from "../catalogo";
 
@@ -795,17 +796,27 @@ export function correoMasivo(
     cuerpo: string;
     botonTexto?: string;
     botonUrl?: string;
+    formato?: "simple" | "html";
   },
 ): PlantillaCorreo {
-  const parrafos = campana.cuerpo
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => parrafo(escapar(p).replace(/\n/g, "<br>")))
-    .join("");
+  const render = renderCuerpo(campana.cuerpo, campana.formato ?? "simple");
+
+  /*
+   * Un diseño completo pegado de otra herramienta ya trae su cabecera y su
+   * pie. Meterlo dentro de los nuestros daría dos de cada, así que en ese caso
+   * se manda tal cual y se pierde el pie de la marca. Es el precio del modo
+   * avanzado y por eso la vista previa es obligatoria allí.
+   */
+  if (render.documentoCompleto) {
+    return {
+      asunto: campana.asunto,
+      html: render.html,
+      texto: campana.cuerpo.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    };
+  }
 
   const cuerpo =
-    parrafos +
+    render.html +
     (campana.botonTexto && campana.botonUrl
       ? boton(campana.botonTexto, campana.botonUrl)
       : "") +
@@ -832,18 +843,6 @@ export function correoMasivo(
 }
 
 /**
- * Escapa lo que escribió una persona antes de meterlo en el HTML del correo.
- * Sin esto, un "<" o un "&" en un texto normal rompe el correo entero.
- */
-function escapar(texto: string): string {
-  return texto
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/**
  * El mismo correo masivo, pero a una dirección que no tiene inscripción.
  *
  * Es para la lista de contactos que la organización ya tenía: gente de
@@ -862,16 +861,20 @@ export function correoMasivoSuelto(campana: {
   cuerpo: string;
   botonTexto?: string;
   botonUrl?: string;
+  formato?: "simple" | "html";
 }): PlantillaCorreo {
-  const parrafos = campana.cuerpo
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => parrafo(escapar(p).replace(/\n/g, "<br>")))
-    .join("");
+  const render = renderCuerpo(campana.cuerpo, campana.formato ?? "simple");
+
+  if (render.documentoCompleto) {
+    return {
+      asunto: campana.asunto,
+      html: render.html,
+      texto: campana.cuerpo.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    };
+  }
 
   const cuerpo =
-    parrafos +
+    render.html +
     (campana.botonTexto && campana.botonUrl
       ? boton(campana.botonTexto, campana.botonUrl)
       : "") +
@@ -891,3 +894,4 @@ export function correoMasivoSuelto(campana: {
       `Responde BAJA si no quieres más correos.`,
   };
 }
+

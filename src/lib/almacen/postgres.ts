@@ -15,6 +15,7 @@ import type {
   EnvioMasivo,
   FiltroAudiencia,
   PlantillaGuardada,
+  UsuarioPanel,
 } from "../tipos";
 import { CODIGO_ETAPA_HISTORICA } from "../catalogo";
 
@@ -1214,4 +1215,172 @@ export async function guardarPlantilla(p: PlantillaGuardada): Promise<void> {
 
 export async function borrarPlantilla(id: string): Promise<void> {
   await consultar(`DELETE FROM plantillas_correo WHERE id = $1`, [id]);
+}
+
+/* ---------------------------- Usuarios del panel --------------------------- */
+
+type FilaUsuario = {
+  id: string;
+  usuario: string;
+  nombre: string;
+  hash: string | null;
+  sal: string | null;
+  rol: UsuarioPanel["rol"];
+  activo: boolean;
+  token_invitacion: string | null;
+  token_expira: Date | null;
+  ultimo_acceso: Date | null;
+  creado_en: Date;
+  creado_por: string;
+};
+
+/**
+ * Lo que se enseña de un usuario. **Nunca el hash ni la sal**: esta forma es
+ * la que viaja a la pantalla, y lo que no sale de la base no se puede filtrar
+ * por descuido en un JSON de una ruta.
+ */
+const aUsuario = (f: FilaUsuario): UsuarioPanel => ({
+  id: f.id,
+  usuario: f.usuario,
+  nombre: f.nombre,
+  rol: f.rol,
+  activo: f.activo,
+  tieneContrasena: Boolean(f.hash && f.sal),
+  invitacionPendiente: Boolean(f.token_invitacion),
+  invitacionExpira: f.token_expira?.toISOString(),
+  ultimoAcceso: f.ultimo_acceso?.toISOString(),
+  creadoEn: f.creado_en.toISOString(),
+  creadoPor: f.creado_por,
+});
+
+export async function listarUsuarios(): Promise<UsuarioPanel[]> {
+  const filas = await consultar<FilaUsuario>(
+    `SELECT * FROM usuarios_panel ORDER BY activo DESC, usuario`,
+  );
+  return filas.map(aUsuario);
+}
+
+export async function crearUsuario(params: {
+  id: string;
+  usuario: string;
+  nombre: string;
+  rol: UsuarioPanel["rol"];
+  token: string;
+  tokenExpira: string;
+  creadoPor: string;
+}): Promise<void> {
+  await consultar(
+    `INSERT INTO usuarios_panel
+       (id, usuario, nombre, rol, token_invitacion, token_expira, creado_por)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      params.id,
+      params.usuario,
+      params.nombre,
+      params.rol,
+      params.token,
+      params.tokenExpira,
+      params.creadoPor,
+    ],
+  );
+}
+
+/**
+ * El usuario con sus credenciales, solo para comprobar el acceso.
+ *
+ * Separada de `listarUsuarios` a propósito: esta devuelve el hash y la sal, y
+ * tenerla aparte hace evidente en qué sitios del código viaja eso. Hoy solo en
+ * la ruta de entrada.
+ */
+export async function usuarioParaEntrar(usuario: string): Promise<
+  | {
+      id: string;
+      usuario: string;
+      nombre: string;
+      rol: UsuarioPanel["rol"];
+      activo: boolean;
+      hash?: string;
+      sal?: string;
+    }
+  | undefined
+> {
+  const filas = await consultar<FilaUsuario>(
+    `SELECT * FROM usuarios_panel WHERE usuario = $1`,
+    [usuario],
+  );
+  const f = filas[0];
+  if (!f) return undefined;
+  return {
+    id: f.id,
+    usuario: f.usuario,
+    nombre: f.nombre,
+    rol: f.rol,
+    activo: f.activo,
+    hash: f.hash ?? undefined,
+    sal: f.sal ?? undefined,
+  };
+}
+
+/** Quién es el dueño de una invitación todavía viva. */
+export async function usuarioPorToken(
+  token: string,
+): Promise<UsuarioPanel | undefined> {
+  const filas = await consultar<FilaUsuario>(
+    `SELECT * FROM usuarios_panel
+      WHERE token_invitacion = $1 AND token_expira > now() AND activo`,
+    [token],
+  );
+  return filas[0] ? aUsuario(filas[0]) : undefined;
+}
+
+/**
+ * Guarda la contraseña y **quema el token en la misma sentencia**.
+ *
+ * Que vayan juntas no es cosmético: entre un UPDATE de la contraseña y otro
+ * que borrara el token cabría un segundo uso del enlace, y un enlace de
+ * invitación que sirve dos veces no es de un solo uso.
+ */
+export async function ponerContrasena(
+  token: string,
+  hash: string,
+  sal: string,
+): Promise<boolean> {
+  const filas = await consultar<{ id: string }>(
+    `UPDATE usuarios_panel
+        SET hash = $2, sal = $3, token_invitacion = NULL, token_expira = NULL
+      WHERE token_invitacion = $1 AND token_expira > now() AND activo
+      RETURNING id`,
+    [token, hash, sal],
+  );
+  return filas.length > 0;
+}
+
+export async function anotarAcceso(id: string): Promise<void> {
+  await consultar(`UPDATE usuarios_panel SET ultimo_acceso = now() WHERE id = $1`, [
+    id,
+  ]);
+}
+
+export async function cambiarEstadoUsuario(
+  id: string,
+  activo: boolean,
+): Promise<void> {
+  await consultar(`UPDATE usuarios_panel SET activo = $2 WHERE id = $1`, [
+    id,
+    activo,
+  ]);
+}
+
+/** Vuelve a invitar: nuevo token y la contraseña anterior deja de valer. */
+export async function reinvitarUsuario(
+  id: string,
+  token: string,
+  expira: string,
+): Promise<void> {
+  await consultar(
+    `UPDATE usuarios_panel
+        SET token_invitacion = $2, token_expira = $3, hash = NULL, sal = NULL
+      WHERE id = $1`,
+    [id, token, expira],
+  );
 }

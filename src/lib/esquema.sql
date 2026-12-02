@@ -412,3 +412,42 @@ CREATE TABLE IF NOT EXISTS plantillas_correo (
 
 CREATE INDEX IF NOT EXISTS plantillas_correo_nombre_idx
   ON plantillas_correo (nombre);
+
+-- ---------------------------------------------------------------------------
+-- Usuarios del panel
+-- ---------------------------------------------------------------------------
+-- Hasta aquí el panel entraba con una sola clave compartida y un nombre que
+-- cada quien tecleaba al entrar. Eso servía con dos personas de confianza, pero
+-- no dice quién hizo qué de verdad: el nombre lo escribe el que entra y puede
+-- poner el que quiera. Con dinero de por medio y varias personas aprobando
+-- comprobantes, hace falta que cada una tenga el suyo.
+--
+-- **La contraseña nunca se guarda.** Se guarda un `hash` de scrypt con su
+-- `sal` propia por usuario. Ni leyendo la base entera se puede saber la
+-- contraseña de nadie, que es el punto.
+--
+-- `token_invitacion` es cómo se le entrega la cuenta a alguien sin que su
+-- contraseña pase por un chat, un correo o un papel: se le manda un enlace de
+-- un solo uso y él elige su contraseña. El token se borra al usarlo.
+CREATE TABLE IF NOT EXISTS usuarios_panel (
+  id               uuid        PRIMARY KEY,
+  -- En minúsculas siempre: nadie se acuerda de si puso mayúscula al crearlo.
+  usuario          text        NOT NULL UNIQUE,
+  nombre           text        NOT NULL,
+  hash             text,
+  sal              text,
+  rol              text        NOT NULL DEFAULT 'operador',
+  activo           boolean     NOT NULL DEFAULT true,
+  token_invitacion text        UNIQUE,
+  token_expira     timestamptz,
+  ultimo_acceso    timestamptz,
+  creado_en        timestamptz NOT NULL DEFAULT now(),
+  creado_por       text        NOT NULL
+);
+
+ALTER TABLE usuarios_panel DROP CONSTRAINT IF EXISTS usuarios_panel_rol_check;
+ALTER TABLE usuarios_panel ADD CONSTRAINT usuarios_panel_rol_check
+  CHECK (rol IN ('admin','operador'));
+
+CREATE INDEX IF NOT EXISTS usuarios_panel_activo_idx
+  ON usuarios_panel (activo, usuario);

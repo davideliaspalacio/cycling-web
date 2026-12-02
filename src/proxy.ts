@@ -12,7 +12,19 @@ import { COOKIE_SESION, leerSesion } from "@/lib/sesion";
  */
 
 /** La entrada tiene que quedar fuera o el redirect se muerde la cola. */
-const ABIERTAS = ["/panel/entrar", "/api/panel/sesion"];
+/*
+ * Las rutas que no exigen sesión, porque son justo por donde se consigue una.
+ *
+ * `/panel/clave` y `/api/panel/invitacion` son donde una persona invitada
+ * elige su contraseña: todavía no tiene cuenta, así que mandarla al formulario
+ * de entrada sería un bucle. Las protege el token del enlace, no la cookie.
+ */
+const ABIERTAS = [
+  "/panel/entrar",
+  "/api/panel/sesion",
+  "/panel/clave",
+  "/api/panel/invitacion",
+];
 
 export function proxy(peticion: NextRequest) {
   const ruta = peticion.nextUrl.pathname;

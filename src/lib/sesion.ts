@@ -2,12 +2,23 @@
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 
 /**
- * Sesión del panel: clave compartida + cookie firmada.
+ * Sesión del panel: cookie firmada con HMAC.
  *
- * No es identidad por persona — el revisor escribe su nombre al entrar y ese
- * nombre queda en `revisado_por`. Sirve para saber quién aprobó qué mientras
- * el equipo sea pequeño y de confianza; no sirve como auditoría formal.
- * Si van a revisar varias personas, hace falta un usuario por persona.
+ * Hay dos formas de conseguirla y la diferencia importa:
+ *
+ * **Usuario y contraseña** (`usuarios_panel`). La sesión lleva el usuario, así
+ * que `revisado_por` dice quién aprobó de verdad. Es lo que debe usar todo el
+ * mundo.
+ *
+ * **La clave compartida** (`PANEL_CLAVE`), que sigue valiendo. Quien entra así
+ * teclea su nombre y ese nombre es lo único que queda: puede poner el que
+ * quiera. Se mantiene porque es la puerta de atrás para el día que algo falle
+ * con las cuentas y haya que entrar igual — quitarla sin más dejaría a la
+ * organización fuera de su propio panel. Las sesiones que vienen de ahí no
+ * llevan `usuario`, y por eso no pueden administrar usuarios.
+ *
+ * Este archivo no importa `server-only` ni toca la base: `proxy.ts` corre en su
+ * propio contexto y solo necesita saber si la cookie es válida.
  */
 
 export const COOKIE_SESION = "sx_panel";
@@ -47,12 +58,22 @@ export function claveCorrecta(intento: string): boolean {
   return igualSinFiltrar(intento, esperada);
 }
 
-export type Sesion = { nombre: string; expira: number };
+export type Sesion = {
+  nombre: string;
+  expira: number;
+  /** Ausente en las sesiones abiertas con la clave compartida. */
+  usuario?: string;
+  rol?: "admin" | "operador";
+};
 
-export function crearSesion(nombre: string): string {
+export function crearSesion(
+  nombre: string,
+  identidad?: { usuario: string; rol: "admin" | "operador" },
+): string {
   const cuerpo: Sesion = {
     nombre: nombre.slice(0, 60),
     expira: Date.now() + DURACION_HORAS * 3_600_000,
+    ...(identidad ? { usuario: identidad.usuario, rol: identidad.rol } : {}),
   };
   const datos = Buffer.from(JSON.stringify(cuerpo)).toString("base64url");
   return `${datos}.${firmar(datos)}`;
@@ -71,6 +92,17 @@ export function leerSesion(cookie: string | undefined): Sesion | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * `true` si esta sesión puede administrar usuarios.
+ *
+ * La clave compartida no basta: quien entra por ahí no es nadie en concreto, y
+ * crear cuentas desde una identidad que no se puede atribuir a una persona
+ * vacía el sentido de tener cuentas.
+ */
+export function puedeAdministrar(sesion: Sesion | null): boolean {
+  return Boolean(sesion?.usuario && sesion.rol === "admin");
 }
 
 /** Para generar un PANEL_SECRETO al configurar el despliegue. */

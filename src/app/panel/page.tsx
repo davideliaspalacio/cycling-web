@@ -245,6 +245,7 @@ export default async function Panel({
               "Bajar la lista de inscritos",
             ],
             ["/panel/masivos", "Escribirle a los inscritos"],
+            ["/panel/usuarios", "Quién entra al panel"],
             ["/panel/codigos", "Códigos de referido"],
             ["/panel/competidor", "Cambiar de competidor"],
             // "¿Le llegó?" es la pregunta que llega por WhatsApp; el visor de

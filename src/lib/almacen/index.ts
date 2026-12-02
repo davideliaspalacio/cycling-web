@@ -71,6 +71,14 @@ export const yaRecibieronMasivo = impl.yaRecibieronMasivo;
 export const listarPlantillas = impl.listarPlantillas;
 export const guardarPlantilla = impl.guardarPlantilla;
 export const borrarPlantilla = impl.borrarPlantilla;
+export const listarUsuarios = impl.listarUsuarios;
+export const crearUsuario = impl.crearUsuario;
+export const usuarioParaEntrar = impl.usuarioParaEntrar;
+export const usuarioPorToken = impl.usuarioPorToken;
+export const ponerContrasena = impl.ponerContrasena;
+export const anotarAcceso = impl.anotarAcceso;
+export const cambiarEstadoUsuario = impl.cambiarEstadoUsuario;
+export const reinvitarUsuario = impl.reinvitarUsuario;
 // Seguimiento de entrega: lo que los webhooks del proveedor van anotando
 // encima de un correo ya enviado, y lo que /panel/correos lee de ahí.
 export const correoDelProveedor = impl.correoDelProveedor;

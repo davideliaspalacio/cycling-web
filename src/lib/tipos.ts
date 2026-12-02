@@ -350,6 +350,29 @@ export type EnvioMasivo = {
  * escribirle a todo el mundo, y obligar a marcar los seis estados para eso
  * sería una trampa en la que se cae un martes a las once de la noche.
  */
+/**
+ * Una persona con acceso al panel.
+ *
+ * `hash` y `sal` van juntos o no van: un usuario recién creado todavía no ha
+ * elegido contraseña y entra por el enlace de invitación. Mientras eso pase,
+ * los dos son nulos y no hay forma de entrar con su nombre.
+ */
+export type UsuarioPanel = {
+  id: string;
+  usuario: string;
+  nombre: string;
+  rol: "admin" | "operador";
+  activo: boolean;
+  /** `true` si ya eligió contraseña. La contraseña nunca sale de la base. */
+  tieneContrasena: boolean;
+  /** Sigue pendiente de aceptar la invitación. */
+  invitacionPendiente: boolean;
+  invitacionExpira?: string;
+  ultimoAcceso?: string;
+  creadoEn: string;
+  creadoPor: string;
+};
+
 /** Un correo guardado con nombre, para volver a usarlo. No lleva audiencia. */
 export type PlantillaGuardada = {
   id: string;

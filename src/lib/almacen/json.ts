@@ -12,6 +12,7 @@ import type {
   ResumenCorreos,
   EnvioMasivo,
   PlantillaGuardada,
+  UsuarioPanel,
 } from "../tipos";
 import { CODIGO_ETAPA_HISTORICA } from "../catalogo";
 
@@ -31,6 +32,7 @@ const ARCHIVO_ABONOS = path.join(DIR, "abonos.json");
 const ARCHIVO_CODIGOS = path.join(DIR, "codigos.json");
 const ARCHIVO_MASIVOS = path.join(DIR, "masivos.json");
 const ARCHIVO_PLANTILLAS = path.join(DIR, "plantillas.json");
+const ARCHIVO_USUARIOS = path.join(DIR, "usuarios.json");
 
 type Tabla<T> = { registros: T[] };
 
@@ -628,4 +630,153 @@ export async function borrarPlantilla(id: string): Promise<void> {
   await escribir(ARCHIVO_PLANTILLAS, {
     registros: registros.filter((x) => x.id !== id),
   });
+}
+
+/* ---------------------------- Usuarios del panel --------------------------- */
+/*
+ * El espejo del almacén de Postgres, para que la demo local corra sin base.
+ * Guarda el hash y la sal igual que allá: aquí tampoco hay contraseñas en
+ * claro, aunque el archivo esté en el disco de quien clona el repo.
+ */
+
+type FilaUsuarioJson = UsuarioPanel & {
+  hash?: string;
+  sal?: string;
+  token?: string;
+  tokenExpira?: string;
+};
+
+const sinSecretos = (u: FilaUsuarioJson): UsuarioPanel => ({
+  id: u.id,
+  usuario: u.usuario,
+  nombre: u.nombre,
+  rol: u.rol,
+  activo: u.activo,
+  tieneContrasena: Boolean(u.hash && u.sal),
+  invitacionPendiente: Boolean(u.token),
+  invitacionExpira: u.tokenExpira,
+  ultimoAcceso: u.ultimoAcceso,
+  creadoEn: u.creadoEn,
+  creadoPor: u.creadoPor,
+});
+
+export async function listarUsuarios(): Promise<UsuarioPanel[]> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  return registros.map(sinSecretos).sort((a, b) =>
+    a.activo === b.activo
+      ? a.usuario.localeCompare(b.usuario)
+      : a.activo
+        ? -1
+        : 1,
+  );
+}
+
+export async function crearUsuario(params: {
+  id: string;
+  usuario: string;
+  nombre: string;
+  rol: UsuarioPanel["rol"];
+  token: string;
+  tokenExpira: string;
+  creadoPor: string;
+}): Promise<void> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  registros.push({
+    id: params.id,
+    usuario: params.usuario,
+    nombre: params.nombre,
+    rol: params.rol,
+    activo: true,
+    tieneContrasena: false,
+    invitacionPendiente: true,
+    invitacionExpira: params.tokenExpira,
+    creadoEn: new Date().toISOString(),
+    creadoPor: params.creadoPor,
+    token: params.token,
+    tokenExpira: params.tokenExpira,
+  });
+  await escribir(ARCHIVO_USUARIOS, { registros });
+}
+
+export async function usuarioParaEntrar(usuario: string) {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  const u = registros.find((x) => x.usuario === usuario);
+  if (!u) return undefined;
+  return {
+    id: u.id,
+    usuario: u.usuario,
+    nombre: u.nombre,
+    rol: u.rol,
+    activo: u.activo,
+    hash: u.hash,
+    sal: u.sal,
+  };
+}
+
+export async function usuarioPorToken(
+  token: string,
+): Promise<UsuarioPanel | undefined> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  const u = registros.find(
+    (x) =>
+      x.token === token &&
+      x.activo &&
+      (x.tokenExpira ?? "") > new Date().toISOString(),
+  );
+  return u ? sinSecretos(u) : undefined;
+}
+
+export async function ponerContrasena(
+  token: string,
+  hash: string,
+  sal: string,
+): Promise<boolean> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  const u = registros.find(
+    (x) =>
+      x.token === token &&
+      x.activo &&
+      (x.tokenExpira ?? "") > new Date().toISOString(),
+  );
+  if (!u) return false;
+  u.hash = hash;
+  u.sal = sal;
+  delete u.token;
+  delete u.tokenExpira;
+  await escribir(ARCHIVO_USUARIOS, { registros });
+  return true;
+}
+
+export async function anotarAcceso(id: string): Promise<void> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  const u = registros.find((x) => x.id === id);
+  if (!u) return;
+  u.ultimoAcceso = new Date().toISOString();
+  await escribir(ARCHIVO_USUARIOS, { registros });
+}
+
+export async function cambiarEstadoUsuario(
+  id: string,
+  activo: boolean,
+): Promise<void> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  const u = registros.find((x) => x.id === id);
+  if (!u) return;
+  u.activo = activo;
+  await escribir(ARCHIVO_USUARIOS, { registros });
+}
+
+export async function reinvitarUsuario(
+  id: string,
+  token: string,
+  expira: string,
+): Promise<void> {
+  const { registros } = await leer<FilaUsuarioJson>(ARCHIVO_USUARIOS);
+  const u = registros.find((x) => x.id === id);
+  if (!u) return;
+  u.token = token;
+  u.tokenExpira = expira;
+  delete u.hash;
+  delete u.sal;
+  await escribir(ARCHIVO_USUARIOS, { registros });
 }

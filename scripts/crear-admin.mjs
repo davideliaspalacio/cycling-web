@@ -36,7 +36,14 @@ if (usuario.length < 3) {
   process.exit(1);
 }
 
-const base = process.env.URL_PUBLICA ?? "https://www.santanderxtreme.com";
+/*
+ * El dominio real, no `URL_PUBLICA`. Este script se corre desde la máquina de
+ * alguien, donde esa variable apunta a localhost, y el enlace que imprimía
+ * entonces era `http://localhost:3000/...`: inservible para la persona a la
+ * que hay que mandárselo. Es el mismo error que ya se coló una vez en los
+ * enlaces de los correos. Se puede forzar otro con BASE_INVITACION.
+ */
+const base = process.env.BASE_INVITACION ?? "https://www.santanderxtreme.com";
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 try {
